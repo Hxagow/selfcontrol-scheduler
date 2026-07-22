@@ -43,4 +43,4 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" SelfControl-Scheduler.zip --generate-notes --title "SelfControl Scheduler ${GITHUB_REF_NAME#v}"
+        run: gh release create "$GITHUB_REF_NAME" SelfControl-Scheduler.zip --repo "$GITHUB_REPOSITORY" --generate-notes --title "SelfControl Scheduler ${GITHUB_REF_NAME#v}"
