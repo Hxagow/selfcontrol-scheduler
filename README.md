@@ -12,12 +12,15 @@ SelfControl Scheduler does not bypass macOS security. When a new block starts, m
 
 **[Download the latest app](https://github.com/Hxagow/selfcontrol-scheduler/releases/latest/download/SelfControl-Scheduler.zip)**
 
+> [!IMPORTANT]
+> SelfControl Scheduler requires the official [SelfControl app](https://selfcontrolapp.com/) to be installed at `/Applications/SelfControl.app`.
+>
+> The current release is ad-hoc signed and is **not notarized by Apple**. macOS may block it on first launch. After moving the app to `/Applications`, try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. See [Apple's official instructions](https://support.apple.com/en-us/102445).
+
 1. Download and unzip `SelfControl-Scheduler.zip`.
 2. Move `SelfControl Scheduler.app` to `/Applications`.
 3. Open the app. It appears as a spade icon in the menu bar.
 4. Enable **Launch at login** if you want the scheduler to start with your Mac.
-
-The downloadable build is ad-hoc signed but not Apple-notarized. On first launch, you may need to Control-click the app, choose **Open**, and confirm.
 
 ## Features
 
