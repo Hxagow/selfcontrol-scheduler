@@ -1,4 +1,8 @@
-# SelfControl Scheduler
+<p align="center">
+  <img src="Resources/AppIcon-1024.png" alt="SelfControl Scheduler app icon" width="180">
+</p>
+
+<h1 align="center">SelfControl Scheduler</h1>
 
 [![Build](https://github.com/Hxagow/selfcontrol-scheduler/actions/workflows/build.yml/badge.svg)](https://github.com/Hxagow/selfcontrol-scheduler/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/Hxagow/selfcontrol-scheduler)](https://github.com/Hxagow/selfcontrol-scheduler/releases/latest)
