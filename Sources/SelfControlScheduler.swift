@@ -148,7 +148,7 @@ final class SchedulerController: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var runningProcesses: [Process] = []
     private var lastAttemptKey: String?
-    private var lastAttemptDate: Date?
+    private static let lastAttemptDefaultsKey = "lastAutomaticAttemptWindow"
 
     init() {
         if UserDefaults.standard.object(forKey: "scheduleEnabled") == nil {
@@ -166,6 +166,8 @@ final class SchedulerController: ObservableObject {
                 return plan
             }
         }
+
+        lastAttemptKey = UserDefaults.standard.string(forKey: Self.lastAttemptDefaultsKey)
 
         refreshLoginItemStatus()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -196,8 +198,7 @@ final class SchedulerController: ObservableObject {
     func setEnabled(_ newValue: Bool) {
         enabled = newValue
         UserDefaults.standard.set(newValue, forKey: "scheduleEnabled")
-        lastAttemptKey = nil
-        lastAttemptDate = nil
+        resetAttemptTracking()
         evaluate(reason: "settings changed")
     }
 
@@ -205,8 +206,7 @@ final class SchedulerController: ObservableObject {
         if let data = try? JSONEncoder().encode(week) {
             UserDefaults.standard.set(data, forKey: "weeklySchedule")
         }
-        lastAttemptKey = nil
-        lastAttemptDate = nil
+        resetAttemptTracking()
         evaluate(reason: "schedule changed")
     }
 
@@ -269,8 +269,7 @@ final class SchedulerController: ObservableObject {
             status = "Paused — no active block window"
             statusLight = .paused
             nextEvent = describeNextEvent(after: now)
-            lastAttemptKey = nil
-            lastAttemptDate = nil
+            resetAttemptTracking()
             return
         }
 
@@ -282,11 +281,14 @@ final class SchedulerController: ObservableObject {
             return
         }
 
-        if !force,
-           lastAttemptKey == window.key,
-           let lastAttemptDate,
-           now.timeIntervalSince(lastAttemptDate) < 300 {
-            status = "SelfControl authorization is pending or was requested recently"
+        if !runningProcesses.isEmpty {
+            status = "SelfControl authorization is already pending"
+            statusLight = .warning
+            return
+        }
+
+        if !force, lastAttemptKey == window.key {
+            status = "Authorization was already requested for this time window — use Check Now to retry"
             statusLight = .warning
             return
         }
@@ -301,8 +303,7 @@ final class SchedulerController: ObservableObject {
             return
         }
 
-        lastAttemptKey = window.key
-        lastAttemptDate = Date()
+        rememberAttempt(for: window)
 
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
@@ -373,6 +374,16 @@ final class SchedulerController: ObservableObject {
         } catch {
             return false
         }
+    }
+
+    private func rememberAttempt(for window: ActiveWindow) {
+        lastAttemptKey = window.key
+        UserDefaults.standard.set(window.key, forKey: Self.lastAttemptDefaultsKey)
+    }
+
+    private func resetAttemptTracking() {
+        lastAttemptKey = nil
+        UserDefaults.standard.removeObject(forKey: Self.lastAttemptDefaultsKey)
     }
 
     private func activeWindow(at date: Date) -> ActiveWindow? {
