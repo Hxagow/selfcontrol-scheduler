@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Darwin
 import ServiceManagement
 import SwiftUI
 
@@ -148,7 +149,13 @@ final class SchedulerController: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var runningProcesses: [Process] = []
     private var lastAttemptKey: String?
+    private var lastAttemptDate: Date?
+    private var pendingAuthorizationPID: pid_t?
     private static let lastAttemptDefaultsKey = "lastAutomaticAttemptWindow"
+    private static let lastAttemptDateDefaultsKey = "lastAutomaticAttemptDate"
+    private static let pendingAuthorizationPIDDefaultsKey = "pendingAuthorizationPID"
+    private static let authorizationRetryInterval: TimeInterval = 300
+    private static let processPathBufferSize = 4096
 
     init() {
         if UserDefaults.standard.object(forKey: "scheduleEnabled") == nil {
@@ -168,6 +175,11 @@ final class SchedulerController: ObservableObject {
         }
 
         lastAttemptKey = UserDefaults.standard.string(forKey: Self.lastAttemptDefaultsKey)
+        lastAttemptDate = UserDefaults.standard.object(forKey: Self.lastAttemptDateDefaultsKey) as? Date
+        let savedPID = UserDefaults.standard.integer(forKey: Self.pendingAuthorizationPIDDefaultsKey)
+        if savedPID > 0 {
+            pendingAuthorizationPID = pid_t(savedPID)
+        }
 
         refreshLoginItemStatus()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -276,20 +288,31 @@ final class SchedulerController: ObservableObject {
         nextEvent = "Scheduled to end at \(Self.timeFormatter.string(from: window.end))"
 
         if selfControlIsRunning() {
+            clearPendingAuthorizationPID()
             status = "SelfControl block is active"
             statusLight = .success
             return
         }
 
-        if !runningProcesses.isEmpty {
-            status = "SelfControl authorization is already pending"
+        if authorizationRequestIsOpen() {
+            status = "SelfControl authorization window is open"
             statusLight = .warning
             return
         }
 
         if !force, lastAttemptKey == window.key {
-            status = "Authorization was already requested for this time window — use Check Now to retry"
-            statusLight = .warning
+            let elapsed = lastAttemptDate.map { now.timeIntervalSince($0) }
+                ?? Self.authorizationRetryInterval
+            let remaining = Self.authorizationRetryInterval - elapsed
+
+            if remaining > 0 {
+                let minutes = max(1, Int(ceil(remaining / 60)))
+                status = "Authorization window is closed — retrying automatically in \(minutes) min"
+                statusLight = .warning
+                return
+            }
+
+            startBlock(for: window, reason: "automatic retry")
             return
         }
 
@@ -331,12 +354,13 @@ final class SchedulerController: ObservableObject {
                 guard let self else { return }
                 if let process {
                     self.runningProcesses.removeAll { $0 === process }
+                    self.clearPendingAuthorizationPID(ifMatching: process.processIdentifier)
                 }
                 if finished.terminationStatus == 0 {
                     self.status = "Block started automatically"
                     self.statusLight = .success
                 } else if errorText.localizedCaseInsensitiveContains("cancel") {
-                    self.status = "Authorization cancelled — use Check Now to try again"
+                    self.status = "Authorization cancelled — retrying automatically in up to 5 minutes"
                     self.statusLight = .warning
                 } else {
                     self.status = errorText.isEmpty
@@ -350,6 +374,7 @@ final class SchedulerController: ObservableObject {
         do {
             try process.run()
             runningProcesses.append(process)
+            rememberPendingAuthorizationPID(process.processIdentifier)
             status = "Requesting SelfControl authorization (\(reason))"
         } catch {
             status = "Could not start SelfControl: \(error.localizedDescription)"
@@ -377,13 +402,46 @@ final class SchedulerController: ObservableObject {
     }
 
     private func rememberAttempt(for window: ActiveWindow) {
+        let attemptDate = Date()
         lastAttemptKey = window.key
+        lastAttemptDate = attemptDate
         UserDefaults.standard.set(window.key, forKey: Self.lastAttemptDefaultsKey)
+        UserDefaults.standard.set(attemptDate, forKey: Self.lastAttemptDateDefaultsKey)
     }
 
     private func resetAttemptTracking() {
         lastAttemptKey = nil
+        lastAttemptDate = nil
         UserDefaults.standard.removeObject(forKey: Self.lastAttemptDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: Self.lastAttemptDateDefaultsKey)
+    }
+
+    private func authorizationRequestIsOpen() -> Bool {
+        runningProcesses.removeAll { !$0.isRunning }
+        if runningProcesses.contains(where: { $0.isRunning }) {
+            return true
+        }
+
+        guard let pid = pendingAuthorizationPID else { return false }
+        var pathBuffer = [CChar](repeating: 0, count: Self.processPathBufferSize)
+        let pathLength = proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count))
+        if pathLength > 0, String(cString: pathBuffer) == cliURL.path {
+            return true
+        }
+
+        clearPendingAuthorizationPID()
+        return false
+    }
+
+    private func rememberPendingAuthorizationPID(_ pid: pid_t) {
+        pendingAuthorizationPID = pid
+        UserDefaults.standard.set(Int(pid), forKey: Self.pendingAuthorizationPIDDefaultsKey)
+    }
+
+    private func clearPendingAuthorizationPID(ifMatching pid: pid_t? = nil) {
+        if let pid, pendingAuthorizationPID != pid { return }
+        pendingAuthorizationPID = nil
+        UserDefaults.standard.removeObject(forKey: Self.pendingAuthorizationPIDDefaultsKey)
     }
 
     private func activeWindow(at date: Date) -> ActiveWindow? {

@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here.
 
+## 1.5.2 — 2026-07-28
+
+- Detect whether a SelfControl authorization process is still open
+- Retry automatically after five minutes only when the previous authorization window has closed
+- Persist the pending authorization process across scheduler restarts
+- Prevent both automatic and manual retries while an authorization window remains open
+
 ## 1.5.1 — 2026-07-23
 
 - Prevent duplicate automatic authorization prompts within the same time window
